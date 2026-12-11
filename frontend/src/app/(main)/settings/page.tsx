@@ -6,15 +6,10 @@ import { Button } from "@/components/ui/button";
 import { User, Key, Bell, Shield, Save, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
-interface Settings {
-    openai_model: string;
-    theme: string;
-    notifications: string;
-    auto_save: string;
-}
+import { fetchSettings as apiFetchSettings, saveSettings as apiSaveSettings, UserSettings } from "@/lib/api";
 
 export default function SettingsPage() {
-    const [settings, setSettings] = useState<Settings>({
+    const [settings, setSettings] = useState<UserSettings>({
         openai_model: "gpt-4o",
         theme: "dark",
         notifications: "true",
@@ -46,15 +41,13 @@ export default function SettingsPage() {
 
     const fetchSettings = useCallback(async () => {
         try {
-            const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/settings`);
-            if (!response.ok) throw new Error('Failed to fetch settings');
-            const data = await response.json();
+            const data = await apiFetchSettings();
             setSettings(data);
             // Apply theme immediately after fetching
             applyTheme(data.theme);
         } catch (error) {
             console.error('Error fetching settings:', error);
-            toast.error('Failed to load settings');
+            toast.error(error instanceof Error ? error.message : 'Failed to load settings');
         } finally {
             setLoading(false);
         }
@@ -67,15 +60,7 @@ export default function SettingsPage() {
     const handleSave = async () => {
         setSaving(true);
         try {
-            const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/settings`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({ settings }),
-            });
-
-            if (!response.ok) throw new Error('Failed to save settings');
+            await apiSaveSettings(settings);
 
             // Apply theme immediately after saving
             applyTheme(settings.theme);
@@ -83,13 +68,13 @@ export default function SettingsPage() {
             toast.success('Settings saved successfully!');
         } catch (error) {
             console.error('Error saving settings:', error);
-            toast.error('Failed to save settings');
+            toast.error(error instanceof Error ? error.message : 'Failed to save settings');
         } finally {
             setSaving(false);
         }
     };
 
-    const updateSetting = (key: keyof Settings, value: string) => {
+    const updateSetting = (key: keyof UserSettings, value: string) => {
         setSettings(prev => ({ ...prev, [key]: value }));
     };
 
@@ -202,8 +187,8 @@ export default function SettingsPage() {
                         <span className="text-xs text-green-500">Enabled</span>
                     </div>
                     <div className="flex items-center justify-between p-3 bg-secondary/20 rounded-lg">
-                        <span className="text-sm">SOC 2 Compliance</span>
-                        <span className="text-xs text-green-500">Certified</span>
+                        <span className="text-sm">SOC 2 Architecture Alignment</span>
+                        <span className="text-xs text-blue-400">Target Standard</span>
                     </div>
                 </div>
             </Card>

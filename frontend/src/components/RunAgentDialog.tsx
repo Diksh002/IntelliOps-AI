@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Loader2, CheckCircle, XCircle } from "lucide-react";
+import { Loader2, CheckCircle, XCircle, AlertTriangle } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
 import { executeAgent } from "@/lib/api";
 
@@ -74,14 +74,28 @@ export function RunAgentDialog({ open, onOpenChange, agentName, agentType }: Run
 
                     {executeMutation.isSuccess && (
                         <div className="space-y-3">
-                            <div className="flex items-center gap-2 text-sm text-green-500">
-                                <CheckCircle className="h-4 w-4" />
-                                <span>Completed in {executeMutation.data.duration_ms}ms</span>
-                            </div>
+                            {executeMutation.data.success === false ? (
+                                <div className="flex items-center gap-2 text-sm text-amber-500">
+                                    <AlertTriangle className="h-4 w-4" />
+                                    <span>Execution Failed or Degraded ({executeMutation.data.duration_ms || 0}ms)</span>
+                                </div>
+                            ) : (
+                                <div className="flex items-center gap-2 text-sm text-green-500">
+                                    <CheckCircle className="h-4 w-4" />
+                                    <span>Completed successfully in {executeMutation.data.duration_ms}ms</span>
+                                </div>
+                            )}
+
+                            {executeMutation.data.error && (
+                                <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-400">
+                                    <p className="font-semibold">Error:</p>
+                                    <p>{executeMutation.data.error}</p>
+                                </div>
+                            )}
 
                             <div className="rounded-lg border border-border bg-secondary/20 p-4">
                                 <h4 className="font-semibold mb-2">Response:</h4>
-                                <p className="text-sm whitespace-pre-wrap">{executeMutation.data.response}</p>
+                                <p className="text-sm whitespace-pre-wrap">{executeMutation.data.response || executeMutation.data.error}</p>
                             </div>
                         </div>
                     )}

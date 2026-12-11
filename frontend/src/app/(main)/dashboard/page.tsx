@@ -1,7 +1,7 @@
 "use client";
 
 import { Card } from "@/components/ui/card";
-import { TrendingUp, FileText, MessageSquare, Bot, ArrowUp } from "lucide-react";
+import { TrendingUp, FileText, MessageSquare, Bot, CheckCircle2 } from "lucide-react";
 import {
     BarChart,
     Bar,
@@ -14,38 +14,20 @@ import {
     Area
 } from "recharts";
 import { useQuery } from "@tanstack/react-query";
-import { fetchStats, fetchAgentActivity } from "@/lib/api";
+import { fetchStats, fetchAgentActivity, fetchAnalyticsSummary, ActivityItem } from "@/lib/api";
 import { Skeleton } from "@/components/ui/skeleton";
-
-const revenueData = [
-    { month: "Jan", revenue: 186000 },
-    { month: "Feb", revenue: 205000 },
-    { month: "Mar", revenue: 237000 },
-    { month: "Apr", revenue: 273000 },
-    { month: "May", revenue: 209000 },
-    { month: "Jun", revenue: 214000 },
-];
-
-const queryPerformanceData = [
-    { hour: "00:00", queries: 12 },
-    { hour: "04:00", queries: 8 },
-    { hour: "08:00", queries: 45 },
-    { hour: "12:00", queries: 72 },
-    { hour: "16:00", queries: 58 },
-    { hour: "20:00", queries: 34 },
-];
-
-interface ActivityItem {
-    agent_name?: string;
-    query?: string;
-    timestamp: string | number | Date;
-}
 
 export default function DashboardPage() {
     const { data: stats, isLoading: statsLoading } = useQuery({
         queryKey: ['stats'],
         queryFn: fetchStats,
         refetchInterval: 5000 // Real-time updates
+    });
+
+    const { data: analytics } = useQuery({
+        queryKey: ['analyticsSummary'],
+        queryFn: fetchAnalyticsSummary,
+        refetchInterval: 10000
     });
 
     const { data: activity, isLoading: activityLoading } = useQuery<ActivityItem[]>({
@@ -72,40 +54,39 @@ export default function DashboardPage() {
     const kpiData = [
         {
             title: "Total Revenue",
-            value: stats?.revenue || "$2.4M",
-            change: "+12.5%",
-            trend: "up",
+            value: stats?.revenue || "$0",
+            context: "Completed Orders",
             icon: TrendingUp
         },
         {
             title: "Documents Processed",
-            value: stats?.documents || "0",
-            change: "+23.1%",
-            trend: "up",
+            value: stats?.documents != null ? String(stats.documents) : "0",
+            context: "Indexed PDFs",
             icon: FileText
         },
         {
             title: "Active Queries",
-            value: stats?.queries || "0",
-            change: "+8.3%",
-            trend: "up",
+            value: stats?.queries != null ? String(stats.queries) : "0",
+            context: "Audited Queries",
             icon: MessageSquare
         },
         {
             title: "Agents Running",
-            value: stats?.agents_active || "4",
-            change: "100%",
-            trend: "up",
+            value: stats?.agents_active != null ? String(stats.agents_active) : "4",
+            context: "Swarm Capacity",
             icon: Bot
         },
     ];
+
+    const revenueTrends = analytics?.revenue_trends || [];
+    const hourlyQueries = analytics?.hourly_queries || [];
 
     return (
         <div className="p-8 space-y-8">
             {/* Header */}
             <div>
                 <h1 className="text-3xl font-bold">Dashboard</h1>
-                <p className="text-muted-foreground">Welcome back to DataScout Enterprise</p>
+                <p className="text-muted-foreground">Operational intelligence and swarm analytics</p>
             </div>
 
             {/* KPI Cards */}
@@ -116,9 +97,9 @@ export default function DashboardPage() {
                             <div className="space-y-1">
                                 <p className="text-sm text-muted-foreground">{kpi.title}</p>
                                 <p className="text-3xl font-bold">{kpi.value}</p>
-                                <div className="flex items-center gap-1 text-sm text-green-500">
-                                    <ArrowUp className="h-4 w-4" />
-                                    <span>{kpi.change}</span>
+                                <div className="flex items-center gap-1 text-sm text-blue-400">
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                    <span className="text-xs">{kpi.context}</span>
                                 </div>
                             </div>
                             <div className="h-12 w-12 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -135,51 +116,63 @@ export default function DashboardPage() {
                 <Card className="p-6 bg-card/50 backdrop-blur-sm border-border/40">
                     <div className="mb-4">
                         <h3 className="text-lg font-semibold">Revenue Trends</h3>
-                        <p className="text-sm text-muted-foreground">Monthly revenue performance</p>
+                        <p className="text-sm text-muted-foreground">Monthly completed order volume</p>
                     </div>
-                    <ResponsiveContainer width="100%" height={300}>
-                        <AreaChart data={revenueData}>
-                            <defs>
-                                <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
-                                    <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
-                                    <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
-                                </linearGradient>
-                            </defs>
-                            <CartesianGrid strokeDasharray="3 3" stroke="#333" />
-                            <XAxis dataKey="month" stroke="#888" />
-                            <YAxis stroke="#888" />
-                            <Tooltip
-                                contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: '8px' }}
-                                formatter={(value) => (typeof value === "number" ? `$${(value / 1000).toFixed(0)}k` : "")}
-                            />
-                            <Area
-                                type="monotone"
-                                dataKey="revenue"
-                                stroke="#3b82f6"
-                                strokeWidth={2}
-                                fill="url(#colorRevenue)"
-                            />
-                        </AreaChart>
-                    </ResponsiveContainer>
+                    {revenueTrends.length > 0 ? (
+                        <ResponsiveContainer width="100%" height={300}>
+                            <AreaChart data={revenueTrends}>
+                                <defs>
+                                    <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
+                                        <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
+                                        <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
+                                    </linearGradient>
+                                </defs>
+                                <CartesianGrid strokeDasharray="3 3" stroke="#333" />
+                                <XAxis dataKey="month" stroke="#888" />
+                                <YAxis stroke="#888" />
+                                <Tooltip
+                                    contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: '8px' }}
+                                    formatter={(value) => (typeof value === "number" ? `$${(value / 1000).toFixed(0)}k` : "")}
+                                />
+                                <Area
+                                    type="monotone"
+                                    dataKey="revenue"
+                                    stroke="#3b82f6"
+                                    strokeWidth={2}
+                                    fill="url(#colorRevenue)"
+                                />
+                            </AreaChart>
+                        </ResponsiveContainer>
+                    ) : (
+                        <div className="h-[300px] flex items-center justify-center text-muted-foreground text-sm border border-dashed border-border/40 rounded-lg">
+                            No monthly revenue data recorded yet.
+                        </div>
+                    )}
                 </Card>
 
                 {/* Query Performance */}
                 <Card className="p-6 bg-card/50 backdrop-blur-sm border-border/40">
                     <div className="mb-4">
                         <h3 className="text-lg font-semibold">Query Performance</h3>
-                        <p className="text-sm text-muted-foreground">Queries over the last 24 hours</p>
+                        <p className="text-sm text-muted-foreground">Hourly query volume over the last 24 hours</p>
                     </div>
-                    <ResponsiveContainer width="100%" height={300}>
-                        <BarChart data={queryPerformanceData}>
-                            <CartesianGrid strokeDasharray="3 3" stroke="#333" />
-                            <XAxis dataKey="hour" stroke="#888" />
-                            <YAxis stroke="#888" />
-                            <Tooltip
-                                contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: '8px' }}
-                            />
-                            <Bar dataKey="queries" fill="#8b5cf6" radius={[8, 8, 0, 0]} />
-                        </BarChart>
-                    </ResponsiveContainer>
+                    {hourlyQueries.length > 0 ? (
+                        <ResponsiveContainer width="100%" height={300}>
+                            <BarChart data={hourlyQueries}>
+                                <CartesianGrid strokeDasharray="3 3" stroke="#333" />
+                                <XAxis dataKey="hour" stroke="#888" />
+                                <YAxis stroke="#888" />
+                                <Tooltip
+                                    contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: '8px' }}
+                                />
+                                <Bar dataKey="queries" fill="#8b5cf6" radius={[8, 8, 0, 0]} />
+                            </BarChart>
+                        </ResponsiveContainer>
+                    ) : (
+                        <div className="h-[300px] flex items-center justify-center text-muted-foreground text-sm border border-dashed border-border/40 rounded-lg">
+                            No query activity recorded in the last 24 hours.
+                        </div>
+                    )}
                 </Card>
             </div>
 
@@ -188,7 +181,7 @@ export default function DashboardPage() {
                 <Card className="p-6 bg-card/50 backdrop-blur-sm border-border/40">
                     <div className="mb-4">
                         <h3 className="text-lg font-semibold">Live Activity Feed</h3>
-                        <p className="text-sm text-muted-foreground">Real-time agent and user activity</p>
+                        <p className="text-sm text-muted-foreground">Real-time agent and user execution audit</p>
                     </div>
                     <div className="space-y-4">
                         {activity?.map((act: ActivityItem, index: number) => (
@@ -199,7 +192,7 @@ export default function DashboardPage() {
                                         <span className="font-medium">{act.agent_name || "System"}</span>{" "}
                                         <span className="text-muted-foreground">processed query: {act.query}</span>
                                     </p>
-                                    <p className="text-xs text-muted-foreground">{new Date(act.timestamp).toLocaleTimeString()}</p>
+                                    <p className="text-xs text-muted-foreground">{act.timestamp ? new Date(act.timestamp).toLocaleTimeString() : "Recent"}</p>
                                 </div>
                             </div>
                         ))}

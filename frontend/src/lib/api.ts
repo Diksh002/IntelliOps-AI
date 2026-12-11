@@ -1,18 +1,72 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "";
 
-export async function fetchStats() {
+async function handleResponse<T>(res: Response, fallbackMessage: string): Promise<T> {
+    if (!res.ok) {
+        let errorDetail = fallbackMessage;
+        try {
+            const data = await res.json();
+            errorDetail = data.detail || data.error || fallbackMessage;
+        } catch {
+            // response was not JSON or empty
+        }
+        throw new Error(errorDetail);
+    }
+    return res.json();
+}
+
+export interface DashboardStats {
+    revenue: string;
+    revenue_raw?: number;
+    documents: number;
+    queries: number;
+    agents_active: number;
+}
+
+export interface DocumentItem {
+    id: string | number;
+    name: string;
+    status: string;
+    size?: string;
+    upload_date?: string;
+}
+
+export interface ActivityItem {
+    id?: number;
+    agent_name: string;
+    query: string;
+    duration_ms?: number;
+    status?: string;
+    timestamp?: string;
+}
+
+export interface CustomAgentItem {
+    id: number;
+    name: string;
+    description: string;
+    system_prompt: string;
+    tools: string[];
+    created_at?: string;
+}
+
+export interface AgentExecutionResult {
+    success: boolean;
+    agent_name: string;
+    response: string;
+    error?: string;
+    duration_ms?: number;
+}
+
+export async function fetchStats(): Promise<DashboardStats> {
     const res = await fetch(`${API_URL}/api/stats`);
-    if (!res.ok) throw new Error("Failed to fetch stats");
-    return res.json();
+    return handleResponse<DashboardStats>(res, "Failed to fetch stats");
 }
 
-export async function fetchDocuments() {
+export async function fetchDocuments(): Promise<DocumentItem[]> {
     const res = await fetch(`${API_URL}/api/documents`);
-    if (!res.ok) throw new Error("Failed to fetch documents");
-    return res.json();
+    return handleResponse<DocumentItem[]>(res, "Failed to fetch documents");
 }
 
-export async function uploadDocument(file: File) {
+export async function uploadDocument(file: File): Promise<{ success: boolean; message: string; document_id?: number }> {
     const formData = new FormData();
     formData.append("file", file);
 
@@ -21,17 +75,15 @@ export async function uploadDocument(file: File) {
         body: formData,
     });
 
-    if (!res.ok) throw new Error("Failed to upload document");
-    return res.json();
+    return handleResponse<{ success: boolean; message: string; document_id?: number }>(res, "Failed to upload document");
 }
 
-export async function fetchAgentActivity() {
+export async function fetchAgentActivity(): Promise<ActivityItem[]> {
     const res = await fetch(`${API_URL}/api/agents/activity`);
-    if (!res.ok) throw new Error("Failed to fetch agent activity");
-    return res.json();
+    return handleResponse<ActivityItem[]>(res, "Failed to fetch agent activity");
 }
 
-export async function executeAgent(agentType: string, query: string) {
+export async function executeAgent(agentType: string, query: string): Promise<AgentExecutionResult> {
     const res = await fetch(`${API_URL}/api/agents/execute`, {
         method: "POST",
         headers: {
@@ -40,8 +92,7 @@ export async function executeAgent(agentType: string, query: string) {
         body: JSON.stringify({ agent_type: agentType, query }),
     });
 
-    if (!res.ok) throw new Error("Failed to execute agent");
-    return res.json();
+    return handleResponse<AgentExecutionResult>(res, "Failed to execute agent");
 }
 
 export async function createCustomAgent(agent: {
@@ -49,7 +100,7 @@ export async function createCustomAgent(agent: {
     description: string;
     system_prompt: string;
     tools: string[];
-}) {
+}): Promise<{ success: boolean; agent_id: number; message: string }> {
     const res = await fetch(`${API_URL}/api/agents/custom`, {
         method: "POST",
         headers: {
@@ -58,23 +109,20 @@ export async function createCustomAgent(agent: {
         body: JSON.stringify(agent),
     });
 
-    if (!res.ok) throw new Error("Failed to create custom agent");
-    return res.json();
+    return handleResponse<{ success: boolean; agent_id: number; message: string }>(res, "Failed to create custom agent");
 }
 
-export async function fetchCustomAgents() {
+export async function fetchCustomAgents(): Promise<CustomAgentItem[]> {
     const res = await fetch(`${API_URL}/api/agents/custom`);
-    if (!res.ok) throw new Error("Failed to fetch custom agents");
-    return res.json();
+    return handleResponse<CustomAgentItem[]>(res, "Failed to fetch custom agents");
 }
 
-export async function deleteCustomAgent(agentId: number) {
+export async function deleteCustomAgent(agentId: number): Promise<{ success: boolean; message: string }> {
     const res = await fetch(`${API_URL}/api/agents/custom/${agentId}`, {
         method: "DELETE",
     });
 
-    if (!res.ok) throw new Error("Failed to delete custom agent");
-    return res.json();
+    return handleResponse<{ success: boolean; message: string }>(res, "Failed to delete custom agent");
 }
 
 // ========== ANALYTICS API ==========
@@ -85,12 +133,13 @@ export interface AnalyticsSummary {
     recent_queries_24h: number;
     success_rate: number;
     queries_by_agent: Array<{ agent: string; count: number }>;
+    revenue_trends?: Array<{ month: string; revenue: number }>;
+    hourly_queries?: Array<{ hour: string; queries: number }>;
 }
 
 export async function fetchAnalyticsSummary(): Promise<AnalyticsSummary> {
     const res = await fetch(`${API_URL}/api/analytics/summary`);
-    if (!res.ok) throw new Error("Failed to fetch analytics");
-    return res.json();
+    return handleResponse<AnalyticsSummary>(res, "Failed to fetch analytics");
 }
 
 // ========== SETTINGS API ==========
@@ -104,8 +153,7 @@ export interface UserSettings {
 
 export async function fetchSettings(): Promise<UserSettings> {
     const res = await fetch(`${API_URL}/api/settings`);
-    if (!res.ok) throw new Error("Failed to fetch settings");
-    return res.json();
+    return handleResponse<UserSettings>(res, "Failed to fetch settings");
 }
 
 export async function saveSettings(settings: Partial<UserSettings>): Promise<{ success: boolean; message: string }> {
@@ -117,8 +165,7 @@ export async function saveSettings(settings: Partial<UserSettings>): Promise<{ s
         body: JSON.stringify({ settings }),
     });
 
-    if (!res.ok) throw new Error("Failed to save settings");
-    return res.json();
+    return handleResponse<{ success: boolean; message: string }>(res, "Failed to save settings");
 }
 
 // ========== HISTORY API ==========
@@ -132,8 +179,7 @@ export interface QueryHistoryItem {
 
 export async function fetchQueryHistory(): Promise<QueryHistoryItem[]> {
     const res = await fetch(`${API_URL}/api/history`);
-    if (!res.ok) throw new Error("Failed to fetch history");
-    return res.json();
+    return handleResponse<QueryHistoryItem[]>(res, "Failed to fetch history");
 }
 
 // ========== CHAT API ==========
@@ -154,6 +200,5 @@ export async function sendChatMessage(message: string): Promise<ChatResponse> {
         body: JSON.stringify({ message }),
     });
 
-    if (!res.ok) throw new Error("Failed to send message");
-    return res.json();
+    return handleResponse<ChatResponse>(res, "Failed to send message");
 }

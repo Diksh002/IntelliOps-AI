@@ -201,7 +201,8 @@ class TestRelationalBusinessDatabase(unittest.TestCase):
 
     def test_09_backward_compatibility_live_db(self):
         """Verify that the primary development database preserves legacy tables and rows."""
-        live_db = "datascout.db"
+        from main import get_db_path
+        live_db = get_db_path()
         if os.path.exists(live_db):
             conn = sqlite3.connect(f"file:{os.path.abspath(live_db)}?mode=ro", uri=True)
             cursor = conn.cursor()

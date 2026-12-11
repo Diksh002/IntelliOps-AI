@@ -1,0 +1,91 @@
+# ==============================================================================
+# IntelliOps AI — Multi-Container Production Compose Specification
+# ==============================================================================
+# Version: Phase 8B.3 Deployment Architecture
+# Security posture:
+#   1. Backend is isolated on private internal container network.
+#   2. FastAPI port 8000 is NEVER published to the host machine.
+#   3. Frontend binds to loopback (127.0.0.1:3000) only; public ingress requires
+#      an external authenticated proxy (e.g. Cloudflare Access, AWS ALB + OIDC).
+#   4. Persistent volume preserves SQLite database and user document uploads.
+# ==============================================================================
+
+services:
+  # ----------------------------------------------------------------------------
+  # Backend Service (FastAPI / LangGraph / Uvicorn)
+  # ----------------------------------------------------------------------------
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: intelliops-backend
+    restart: unless-stopped
+    environment:
+      - APP_ENV=production
+      - HOST=0.0.0.0
+      - PORT=8000
+      - BACKEND_API_KEY=${BACKEND_API_KEY:?BACKEND_API_KEY must be configured (min 16 chars)}
+      - DATABASE_PATH=/app/data/datascout.db
+      - REPORTS_DIR=/app/data/reports
+      - SEED_DEMO_DATA=${SEED_DEMO_DATA:-true}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - PINECONE_API_KEY=${PINECONE_API_KEY:-}
+    volumes:
+      - backend_data:/app/data
+    networks:
+      - internal-net
+    expose:
+      - "8000"
+    # Note: NO "ports:" section for backend. Port 8000 is intentionally NOT published to host.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request, sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).getcode() == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # ----------------------------------------------------------------------------
+  # Frontend Gateway & Web UI (Next.js 16 Standalone)
+  # ----------------------------------------------------------------------------
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: intelliops-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - HOSTNAME=0.0.0.0
+      - INTERNAL_BACKEND_URL=http://backend:8000
+      - BACKEND_API_KEY=${BACKEND_API_KEY:?BACKEND_API_KEY must be configured (min 16 chars)}
+      - NEXT_PUBLIC_API_URL=
+    networks:
+      - internal-net
+    ports:
+      # Bound to loopback interface only (not 0.0.0.0) to prevent direct public exposure
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+# ------------------------------------------------------------------------------
+# Persistent Storage Volumes
+# ------------------------------------------------------------------------------
+volumes:
+  backend_data:
+    name: intelliops_backend_data
+
+# ------------------------------------------------------------------------------
+# Internal Container Network
+# ------------------------------------------------------------------------------
+networks:
+  internal-net:
+    name: intelliops_internal_network
+    driver: bridge

@@ -68,30 +68,35 @@ IntelliOps-AI/
 │   │   ├── train_sales_forecast.py # Model training & validation selection
 │   │   └── evaluate_sales_forecast.py # Multi-metric evaluation engine
 │   ├── services/                   # Background services & PDF ingestion
-│   ├── tests/                      # 61 automated unit and integration tests
+│   ├── tests/                      # 166 automated unit and integration tests
 │   ├── db_schema.py                # Relational schema DDL definitions
 │   ├── init_db.py                  # Database initialization script
 │   ├── main.py                     # FastAPI server entry point
 │   ├── requirements.txt            # Python dependencies
+│   ├── docker-entrypoint.sh        # Idempotent database & startup script
+│   ├── Dockerfile                  # Hardened Python 3.12 non-root image
+│   ├── .dockerignore               # Backend container context exclusions
 │   └── .env.example                # Safe environment variable template
 │
-├── frontend/                       # Next.js 14 Web Application
+├── frontend/                       # Next.js 16 Web Application
 │   ├── src/
 │   │   ├── app/                    # Next.js App Router (Dashboard, Query, Settings)
 │   │   ├── components/             # React UI components & Recharts visualizations
-│   │   └── lib/                    # API clients and utilities
+│   │   └── lib/                    # API clients and server-side request gateway
 │   ├── package.json                # Frontend dependencies
+│   ├── Dockerfile                  # Multi-stage Node 20 non-root image
+│   ├── .dockerignore               # Frontend container context exclusions
 │   └── .env.example                # Frontend environment template
 │
+├── deploy/                         # Production deployment templates
+│   └── ingress/                    # Authenticated ingress reverse proxy examples
+│       ├── nginx.conf.example      # TLS termination & HTTP Basic/SSO auth
+│       └── docker-compose.ingress.example.yml
+│
 ├── docs/                           # Architecture and phase audit reports
-│   ├── ARCHITECTURE.md
-│   ├── DATABASE.md
-│   ├── SQL_AGENT.md
-│   ├── SALES_FORECASTING_DATA.md
-│   ├── SALES_FORECASTING_MODEL.md
-│   ├── PHASE_6A_REPORT.md
-│   ├── PHASE_6B_REPORT.md
-│   └── ...
+├── docker-compose.yml              # Production multi-container composition
+├── .dockerignore                   # Root container context exclusions
+├── .env.production.example         # Production deployment environment template
 ├── .gitignore                      # Monorepo ignore rules (secrets, venvs, DBs)
 └── README.md                       # Project documentation
 ```
@@ -101,15 +106,33 @@ IntelliOps-AI/
 ## 🚀 Getting Started
 
 ### Prerequisites
-- **Python**: 3.11 or 3.12
-- **Node.js**: 18+ and npm
+- **Python**: 3.11 or 3.12 (Python 3.12 64-bit recommended)
+- **Node.js**: 18+ or 20+ (Node.js 20 LTS recommended) and npm
 - **API Keys** *(Optional for core UI/DB execution; required for AI agents)*:
   - OpenAI API Key (`OPENAI_API_KEY`)
   - Pinecone API Key (`PINECONE_API_KEY`)
 
 ---
 
-### Backend Setup
+### Quick Start (Single-Command Development)
+
+To start both the backend and frontend in local development mode with a single command:
+
+* **Windows:**
+  ```cmd
+  start_app.bat
+  ```
+* **Linux / macOS:**
+  ```bash
+  chmod +x start_app.sh
+  ./start_app.sh
+  ```
+
+---
+
+### Manual Setup & Reproducible Installation
+
+#### Backend Setup
 
 1. **Navigate to the backend directory**:
    ```bash
@@ -136,9 +159,9 @@ IntelliOps-AI/
    ```bash
    cp .env.example .env
    ```
-   *Edit `.env` to provide your OpenAI and Pinecone API keys if testing agent generation.*
+   *Edit `.env` to configure your API keys. Never commit `.env` containing secrets to source control.*
 
-5. **Initialize database and seed business data**:
+5. **Initialize database schema and seed business data**:
    ```bash
    python init_db.py
    python -m data.generate_business_data
@@ -146,42 +169,91 @@ IntelliOps-AI/
 
 6. **Start the FastAPI backend server**:
    ```bash
-   uvicorn main:app --reload --host 0.0.0.0 --port 8000
+   # Development mode (loopback 127.0.0.1 with auto-reload)
+   python main.py --reload
+
+   # Production mode (loopback 127.0.0.1, reload disabled, requires API_KEY >= 16 chars)
+   python main.py --prod
    ```
-   *API Swagger documentation available at: `http://localhost:8000/docs`*
+   *API Swagger documentation available at: `http://127.0.0.1:8000/docs`*
 
 ---
 
-### Frontend Setup
+#### Frontend Setup
 
 1. **Navigate to the frontend directory**:
    ```bash
    cd frontend
    ```
 
-2. **Install dependencies**:
+2. **Install dependencies reproducibly**:
    ```bash
-   npm install
+   npm ci
    ```
+   *(Or `npm install` if working on dependency updates)*
 
 3. **Configure environment variables**:
    ```bash
    cp .env.example .env.local
    ```
-   *Defaults to `NEXT_PUBLIC_API_URL=http://localhost:8000`.*
+   *In private deployment, keep `NEXT_PUBLIC_API_URL` empty so client requests route through the secure same-origin Next.js gateway (`/api/...`). Configure `INTERNAL_BACKEND_URL` and `BACKEND_API_KEY` in `.env.local`.*
 
 4. **Start Next.js development server**:
    ```bash
    npm run dev
    ```
-   *Open `http://localhost:3000` in your browser.*
+### Container Deployment (Docker Compose)
+
+For reproducible, security-isolated container deployment:
+
+1. **Configure deployment secrets**:
+   ```bash
+   cp .env.production.example .env
+   ```
+   *Generate a secure `BACKEND_API_KEY` (minimum 16 characters), e.g., using `openssl rand -hex 32`.*
+
+2. **Validate compose configuration**:
+   ```bash
+   docker compose config
+   ```
+
+3. **Build and start services**:
+   ```bash
+   docker compose up -d --build
+   ```
+
+4. **Verify container health and status**:
+   ```bash
+   docker compose ps
+   docker compose logs -f
+   ```
+   *Frontend UI accessible at: `http://127.0.0.1:3000` (FastAPI backend is kept on a private container network and is NEVER exposed directly to host interfaces).*
+
+5. **Stop services preserving persistent storage**:
+   ```bash
+   docker compose down
+   ```
+   *(Data volume `intelliops_backend_data` persists across container teardown and recreation).*
+
+6. **External Ingress Proxy (Required for Public Deployment)**:
+   IntelliOps AI possesses **zero built-in user authentication**. To deploy behind an authenticated ingress proxy (e.g. Nginx with Basic Auth/OAuth2-Proxy):
+   ```bash
+   docker compose -f docker-compose.yml -f deploy/ingress/docker-compose.ingress.example.yml up -d
+   ```
 
 ---
 
 ## 🧪 Testing
 
-Run the full backend test suite (61 unit and integration tests):
+### Backend Test Suites (179 automated tests across 15 modules)
 
+Run using pytest:
+```bash
+cd backend
+pytest
+```
+
+Or run using Python standard unittest discovery:
 ```bash
 cd backend
 python -m unittest discover -s tests -p "test_*.py"
@@ -192,11 +264,22 @@ To run sales data preparation and forecasting tests specifically:
 python -m unittest tests/test_sales_data_preparation.py tests/test_sales_forecast.py
 ```
 
+### Next.js Server-Side Gateway Tests (Node.js Runtime)
+
+Run gateway route validation, stream byte-metering, and header sanitization tests:
+```bash
+cd frontend
+npm test
+```
+
 ---
 
 ## 🔒 Security & Safe Engineering
 
 - **No Secrets in Source Control**: All `.env` and `.env.local` files containing secrets or private credentials are strictly excluded via `.gitignore`.
+- **Server-Side Request Gateway**: Client browser bundles contain zero secrets (`NEXT_PUBLIC_API_KEY` eliminated). Next.js App Router gateway (`/api/...` and `/chat`) enforces strict route allowlists (14 permitted routes), byte-level stream metering (10MB upload ceiling, 2MB JSON), path traversal protection, client header sanitization, and server-side service key injection.
+- **Mandatory Ingress Access Boundary**: IntelliOps AI has no built-in user authentication. Direct public deployment is prohibited until an authenticated ingress proxy (e.g. Cloudflare Access, AWS ALB + OIDC, or Nginx with authentication) protects all frontend and API routes.
+- **Backend Network Isolation**: FastAPI must run on a private internal network or loopback interface (`127.0.0.1`), never published directly to the public internet.
 - **SQL AST Safety Validator**: Rejects destructive operations (`DROP`, `DELETE`, `UPDATE`, `INSERT`, `ALTER`), schema manipulations, and unauthorized tables before execution.
 - **Isolated SQLite Execution**: Enforces read-only query semantics with strict query timeout guardrails.
 - **Audit Trails**: Every SQL interaction is logged to `agent_audit_logs`.

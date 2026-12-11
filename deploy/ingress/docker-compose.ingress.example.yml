@@ -1,0 +1,34 @@
+# ==============================================================================
+# IntelliOps AI — Ingress Reverse Proxy Compose Extension (Example)
+# ==============================================================================
+# Usage:
+#   docker compose -f docker-compose.yml -f deploy/ingress/docker-compose.ingress.example.yml up -d
+#
+# Security:
+#   1. Frontend port 3000 is removed from host publishing entirely.
+#   2. Only the Ingress Proxy publishes ports 80/443 on host.
+#   3. Ingress proxy terminates TLS and enforces user authentication (Basic Auth or SSO).
+# ==============================================================================
+
+services:
+  # Remove direct host port publishing from frontend when running with ingress proxy
+  frontend:
+    ports: !reset []
+
+  # Authenticated Ingress Reverse Proxy
+  ingress-proxy:
+    image: nginx:alpine
+    container_name: intelliops-ingress-proxy
+    restart: unless-stopped
+    depends_on:
+      frontend:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/ingress/nginx.conf.example:/etc/nginx/nginx.conf:ro
+      - ./certs:/etc/nginx/certs:ro
+      - ./auth:/etc/nginx/auth:ro
+    networks:
+      - internal-net

@@ -25,7 +25,7 @@ def resolve_database_path(db_path: Optional[str] = None) -> str:
     if db_path:
         candidate = os.path.abspath(db_path)
     else:
-        env_path = os.getenv("DATASCOUT_DB_PATH")
+        env_path = os.getenv("DATABASE_PATH") or os.getenv("DATASCOUT_DB_PATH") or os.getenv("SQLITE_DB_PATH")
         if env_path:
             candidate = os.path.abspath(env_path)
         else:
@@ -47,15 +47,18 @@ def resolve_database_path(db_path: Optional[str] = None) -> str:
 
 def get_readonly_connection(db_path: Optional[str] = None) -> sqlite3.Connection:
     """
-    Establish a strictly read-only SQLite connection using URI mode=ro
-    and SQLite query-only pragma.
+    Establish a strictly read-only SQLite connection using URI mode=ro,
+    query-only pragma, and busy_timeout for concurrency safety.
     """
     resolved_path = resolve_database_path(db_path)
     uri = f"file:{resolved_path}?mode=ro"
+    timeout = float(os.getenv("SQLITE_TIMEOUT", "30.0"))
+    busy_timeout_ms = int(os.getenv("SQLITE_BUSY_TIMEOUT_MS", "30000"))
     
-    conn = sqlite3.connect(uri, uri=True)
+    conn = sqlite3.connect(uri, uri=True, timeout=timeout)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA query_only = ON;")
+    conn.execute(f"PRAGMA busy_timeout = {busy_timeout_ms};")
     return conn
 
 

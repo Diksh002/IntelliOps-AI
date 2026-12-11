@@ -1,44 +1,91 @@
 import os
-from langchain_openai import ChatOpenAI
-from langchain.agents import AgentExecutor, create_react_agent
-from langchain.tools import Tool
-from langchain.prompts import PromptTemplate
 import sqlite3
 import json
+import logging
+
+logger = logging.getLogger(__name__)
+
+try:
+    from langchain_openai import ChatOpenAI
+    from langchain.agents import AgentExecutor, create_react_agent
+    from langchain.tools import Tool
+    from langchain.prompts import PromptTemplate
+    _CUSTOM_AGENT_DEPS_AVAILABLE = True
+except ImportError:
+    _CUSTOM_AGENT_DEPS_AVAILABLE = False
+
+
+def _get_db_path() -> str:
+    env_path = os.getenv("DATABASE_PATH") or os.getenv("DATASCOUT_DB_PATH") or os.getenv("SQLITE_DB_PATH")
+    if env_path:
+        return os.path.abspath(env_path)
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    candidate = os.path.join(base_dir, "datascout.db")
+    if os.path.isfile(candidate):
+        return candidate
+    return os.path.abspath("datascout.db")
+
 
 def load_custom_agent(agent_id: int):
-    """Load a custom agent configuration from database"""
-    conn = sqlite3.connect("datascout.db")
+    """Load a custom agent configuration from database with reliable connection management."""
+    timeout = float(os.getenv("SQLITE_TIMEOUT", "30.0"))
+    busy_timeout_ms = int(os.getenv("SQLITE_BUSY_TIMEOUT_MS", "30000"))
+    conn = sqlite3.connect(_get_db_path(), timeout=timeout)
+    conn.execute(f"PRAGMA busy_timeout = {busy_timeout_ms};")
     conn.row_factory = sqlite3.Row
-    cursor = conn.cursor()
-    cursor.execute("SELECT * FROM custom_agents WHERE id = ?", (agent_id,))
-    row = cursor.fetchone()
-    conn.close()
-    
-    if not row:
-        return None
-    
-    return dict(row)
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM custom_agents WHERE id = ?", (agent_id,))
+        row = cursor.fetchone()
+        if not row:
+            return None
+        return dict(row)
+    finally:
+        conn.close()
+
 
 def execute_custom_agent(agent_config: dict, query: str):
     """Execute a custom agent with the given query"""
+    if not _CUSTOM_AGENT_DEPS_AVAILABLE:
+        return {
+            "success": False,
+            "error": "External AI agent libraries (langchain, langchain-openai) are not installed. Please install backend/requirements.txt.",
+            "response": "Custom agent execution is unavailable because required packages are not installed in the environment.",
+            "agent_name": agent_config.get("name", "Custom Agent")
+        }
+
     api_key = os.getenv("OPENAI_API_KEY")
     
     if not api_key or api_key == "sk-placeholder" or api_key.startswith("your-") or not (api_key.startswith("sk-") or api_key.startswith("sk-proj-")):
-        return {"error": "OpenAI API key is not configured. Please add a valid OPENAI_API_KEY to backend/.env."}
+        return {
+            "success": False,
+            "error": "OpenAI API key is not configured. Please add a valid OPENAI_API_KEY to backend/.env.",
+            "response": "OpenAI API key is required to execute custom multi-tool agent workflows.",
+            "agent_name": agent_config.get("name", "Custom Agent")
+        }
     
     try:
-        # Parse enabled tools
-        enabled_tools = json.loads(agent_config.get("tools", "[]"))
+        # Parse enabled tools safely
+        tools_raw = agent_config.get("tools", "[]")
+        if isinstance(tools_raw, list):
+            enabled_tools = tools_raw
+        elif isinstance(tools_raw, str):
+            try:
+                enabled_tools = json.loads(tools_raw)
+            except Exception:
+                enabled_tools = []
+        else:
+            enabled_tools = []
         
         # Build tools list
         tools = []
         
         if "sql" in enabled_tools:
-            from .sql_agent import run_sql_query
+            from .sql_agent import SQLAgent
+            agent_inst = SQLAgent()
             sql_tool = Tool(
                 name="SQL_Database",
-                func=lambda q: run_sql_query(q),
+                func=lambda q: agent_inst.query(q).get("answer", ""),
                 description="Useful for querying the financial database. Input should be a natural language question."
             )
             tools.append(sql_tool)

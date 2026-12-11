@@ -33,7 +33,7 @@ export function Sidebar() {
             <div className="flex h-16 items-center gap-2 border-b px-6 border-border/40">
                 <Sparkles className="h-6 w-6 text-blue-500" />
                 <span className="text-xl font-bold bg-gradient-to-r from-blue-500 to-purple-500 bg-clip-text text-transparent">
-                    DataScout
+                    IntelliOps AI
                 </span>
             </div>
 

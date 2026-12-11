@@ -1,0 +1,222 @@
+# ==============================================================================
+# IntelliOps AI — Example Authenticated Ingress Reverse Proxy Configuration
+# ==============================================================================
+# Architecture Requirement:
+#   IntelliOps AI possesses NO built-in user authentication.
+#   Public internet exposure is strictly prohibited without an external authenticated
+#   ingress boundary protecting ALL routes (/*, /api/*, /chat).
+#
+# Supported Ingress Options:
+#   1. Cloudflare Access / Cloudflare Zero Trust (Recommended for cloud)
+#   2. AWS Application Load Balancer with OIDC / Cognito
+#   3. Nginx with OAuth2-Proxy / HTTP Basic Authentication (Demonstrated below)
+# ==============================================================================
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    include       mime.types;
+    default_type  application/octet-stream;
+    sendfile        on;
+    keepalive_timeout 65;
+
+    # Rate limiting zones for ingress protection and abuse prevention
+    limit_req_status 429;
+    limit_req_zone $binary_remote_addr zone=general_limit:10m rate=30r/s;
+    limit_req_zone $binary_remote_addr zone=chat_limit:10m rate=5r/s;
+    limit_req_zone $binary_remote_addr zone=upload_limit:10m rate=2r/s;
+    limit_req_zone $binary_remote_addr zone=sql_limit:10m rate=10r/s;
+
+    upstream intelliops_frontend {
+        server frontend:3000;
+        keepalive 32;
+    }
+
+    # Default rejecting server block for unrecognized Host headers (HTTP)
+    server {
+        listen 80 default_server;
+        listen [::]:80 default_server;
+        server_name _;
+        return 400 "Bad Request: Invalid Host header\n";
+    }
+
+    # Default rejecting server block for unrecognized Host headers (HTTPS)
+    server {
+        listen 443 ssl default_server;
+        listen [::]:443 ssl default_server;
+        server_name _;
+
+        ssl_certificate     /etc/nginx/certs/fullchain.pem;
+        ssl_certificate_key /etc/nginx/certs/privkey.pem;
+        ssl_protocols       TLSv1.2 TLSv1.3;
+        ssl_ciphers         HIGH:!aNULL:!MD5;
+
+        return 400 "Bad Request: Invalid Host header\n";
+    }
+
+    # Valid HTTP virtual host (redirects to HTTPS)
+    server {
+        listen 80;
+        listen [::]:80;
+        server_name localhost intelliops.example.com;
+
+        # Redirect plain HTTP to HTTPS in production
+        return 301 https://$host$request_uri;
+    }
+
+    # Valid HTTPS application virtual host
+    server {
+        listen 443 ssl;
+        listen [::]:443 ssl;
+        server_name localhost intelliops.example.com;
+
+        # TLS Configuration
+        ssl_certificate     /etc/nginx/certs/fullchain.pem;
+        ssl_certificate_key /etc/nginx/certs/privkey.pem;
+        ssl_protocols       TLSv1.2 TLSv1.3;
+        ssl_ciphers         HIGH:!aNULL:!MD5;
+
+        # Mandatory User Authentication Boundary
+        # Protects ALL paths: UI pages, /api/*, and /chat
+        #
+        # OPTION A: HTTP Basic Authentication (Default Example)
+        # Generate credentials on host before starting:
+        #   htpasswd -c ./auth/.htpasswd <username>
+        auth_basic "IntelliOps AI — Restricted Access";
+        auth_basic_user_file /etc/nginx/auth/.htpasswd;
+
+        # OPTION B: OAuth2-Proxy SSO / OIDC Integration (Template — Requires Operator Configuration)
+        # Note: To use OAuth2-Proxy:
+        #   1. Comment out auth_basic and auth_basic_user_file above.
+        #   2. Deploy an oauth2-proxy service on the internal-net network.
+        #   3. Configure OAuth2-Proxy with your OIDC Provider (Google, Okta, Azure AD, GitHub).
+        #   4. Note: This template requires operator configuration and is not live integration-tested
+        #      without an active external identity provider.
+        #
+        # auth_request /oauth2/auth;
+        # error_page 401 = /oauth2/sign_in;
+        #
+        # auth_request_set $user  $upstream_http_x_auth_request_user;
+        # auth_request_set $email $upstream_http_x_auth_request_email;
+        #
+        # location /oauth2/ {
+        #     auth_request off;
+        #     proxy_pass       http://oauth2-proxy:4180;
+        #     proxy_set_header Host                    $host;
+        #     proxy_set_header X-Real-IP               $remote_addr;
+        #     proxy_set_header X-Scheme                $scheme;
+        #     proxy_set_header X-Auth-Request-Redirect $request_uri;
+        # }
+        # location = /oauth2/auth {
+        #     auth_request off;
+        #     proxy_pass       http://oauth2-proxy:4180;
+        #     proxy_set_header Host             $host;
+        #     proxy_set_header X-Real-IP        $remote_addr;
+        #     proxy_set_header X-Scheme         $scheme;
+        #     proxy_set_header X-Original-URI   $request_uri;
+        #     proxy_set_header Content-Length   "";
+        #     proxy_pass_request_body           off;
+        # }
+
+        # TLS & Trusted Proxy Assumptions:
+        # 1. TLS Termination: Certificates must be provided at /etc/nginx/certs/fullchain.pem
+        #    and /etc/nginx/certs/privkey.pem.
+        # 2. Trusted Ingress Proxy: If Nginx is deployed behind an external cloud load balancer
+        #    or CDN (e.g., Cloudflare, AWS ALB), uncomment and configure real_ip directives:
+        #      set_real_ip_from  10.0.0.0/8;
+        #      set_real_ip_from  172.16.0.0/12;
+        #      real_ip_header    X-Forwarded-For;
+        #      real_ip_recursive on;
+        # 3. Backend API Key Secret: BACKEND_API_KEY is an internal container secret never
+        #    exposed to browser clients. All client communication terminates at frontend:3000.
+
+        # Security Headers (CSP is managed authoritatively by Next.js to prevent duplicate headers)
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header X-XSS-Protection "1; mode=block" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), browsing-topics=()" always;
+
+        # Upload size ceiling (matches 10MB application limit)
+        client_max_body_size 12M;
+
+        # Rate-limited proxy locations
+        location = /chat {
+            limit_req zone=chat_limit burst=10 nodelay;
+
+            proxy_pass http://intelliops_frontend;
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection "upgrade";
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_connect_timeout 15s;
+            proxy_read_timeout 60s;
+            proxy_send_timeout 60s;
+            proxy_buffering off;
+        }
+
+        location = /api/documents/upload {
+            limit_req zone=upload_limit burst=5 nodelay;
+
+            proxy_pass http://intelliops_frontend;
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection "upgrade";
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_connect_timeout 15s;
+            proxy_read_timeout 60s;
+            proxy_send_timeout 60s;
+            proxy_buffering off;
+        }
+
+        location = /api/sql/query {
+            limit_req zone=sql_limit burst=15 nodelay;
+
+            proxy_pass http://intelliops_frontend;
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection "upgrade";
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_connect_timeout 15s;
+            proxy_read_timeout 60s;
+            proxy_send_timeout 60s;
+            proxy_buffering off;
+        }
+
+        location / {
+            limit_req zone=general_limit burst=50 nodelay;
+
+            proxy_pass http://intelliops_frontend;
+            proxy_http_version 1.1;
+
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection "upgrade";
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Proto $scheme;
+
+            # Forward authenticated user identity headers if OAuth2-Proxy is active
+            # proxy_set_header X-User  $user;
+            # proxy_set_header X-Email $email;
+
+            # Buffering and timeouts
+            proxy_connect_timeout 15s;
+            proxy_read_timeout 60s;
+            proxy_send_timeout 60s;
+            proxy_buffering off;
+        }
+    }
+}

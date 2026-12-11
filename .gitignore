@@ -13,6 +13,8 @@
 *.key
 *.cert
 *.crt
+certs/
+auth/
 
 # Exception: Allow example environment configuration templates
 !.env.example

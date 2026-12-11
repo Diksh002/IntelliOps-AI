@@ -7,18 +7,13 @@ import { Button } from "@/components/ui/button";
 import { History, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
-interface QueryHistoryItem {
-    id: number;
-    query: string;
-    result: string;
-    timestamp: string;
-}
+import { fetchQueryHistory, QueryHistoryItem } from "@/lib/api";
 
 const quickTemplates = [
     { label: "📊 Revenue by region", query: "Show me revenue breakdown by region" },
     { label: "📈 Sales trends", query: "Show sales trends for the last 6 months" },
     { label: "💰 Top transactions", query: "What are the top 10 transactions?" },
-    { label: "👥 Payroll summary", query: "Show me the payroll summary by department" },
+    { label: "🏆 Top products", query: "What are the top 5 products by revenue?" },
     { label: "📉 Monthly comparison", query: "Compare this month's sales to last month" },
 ];
 
@@ -41,9 +36,7 @@ export default function QueryPage() {
 
     const fetchHistory = async () => {
         try {
-            const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/history`);
-            if (!response.ok) throw new Error('Failed to fetch history');
-            const data = await response.json();
+            const data = await fetchQueryHistory();
             setQueryHistory(data);
         } catch (error) {
             console.error('Error fetching history:', error);
@@ -68,17 +61,14 @@ export default function QueryPage() {
 
     const handleTemplateClick = (query: string) => {
         setSelectedTemplate(query);
-        toast.info(`Template selected: "${query.substring(0, 30)}..."`);
-        // Copy to clipboard for easy paste
-        navigator.clipboard.writeText(query);
-        toast.success("Copied to clipboard! Paste in chat to use.");
+        toast.success("Query loaded into prompt input");
     };
 
     return (
         <div className="flex h-full">
             {/* Chat Interface */}
             <div className="flex-1 border-r border-border/40">
-                <ChatInterface />
+                <ChatInterface initialQuery={selectedTemplate || undefined} />
             </div>
 
             {/* Query History Sidebar */}

@@ -1,8 +1,16 @@
 @echo off
-echo Starting DataScout Enterprise Platform...
+echo ====================================================================
+echo Starting IntelliOps AI Platform (Local Development Mode)
+echo ====================================================================
+echo NOTICE: Starting development servers on loopback (127.0.0.1).
+echo In production, the backend must run behind an authenticated ingress proxy.
+echo.
 
-start "DataScout Backend" cmd /k "cd backend && venv\Scripts\python main.py"
-start "DataScout Frontend" cmd /k "cd frontend && npm run dev"
+start "IntelliOps Backend (Dev)" cmd /k "cd backend && set APP_ENV=development && set HOST=127.0.0.1 && venv\Scripts\python main.py --reload"
+start "IntelliOps Frontend (Dev)" cmd /k "cd frontend && npm run dev"
 
-echo Services started. Backend on port 8000, Frontend on port 3000.
+echo Backend running at:  http://127.0.0.1:8000
+echo Frontend running at: http://localhost:3000
+echo Swagger UI at:       http://127.0.0.1:8000/docs
+echo.
 pause

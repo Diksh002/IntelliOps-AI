@@ -43,7 +43,7 @@ def resolve_db_path(db_path: Optional[str] = None) -> str:
         if os.path.isfile(candidate):
             return candidate
 
-    env_path = os.getenv("DATASCOUT_DB_PATH")
+    env_path = os.getenv("DATABASE_PATH") or os.getenv("DATASCOUT_DB_PATH") or os.getenv("SQLITE_DB_PATH")
     if env_path and os.path.isfile(os.path.abspath(env_path)):
         return os.path.abspath(env_path)
 
@@ -78,9 +78,12 @@ def get_readonly_db_connection(db_path: str) -> sqlite3.Connection:
         raise FileNotFoundError(f"Database file does not exist: {abs_path}")
 
     uri = f"file:{abs_path}?mode=ro"
-    conn = sqlite3.connect(uri, uri=True)
+    timeout = float(os.getenv("SQLITE_TIMEOUT", "30.0"))
+    busy_timeout_ms = int(os.getenv("SQLITE_BUSY_TIMEOUT_MS", "30000"))
+    conn = sqlite3.connect(uri, uri=True, timeout=timeout)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA query_only = ON;")
+    conn.execute(f"PRAGMA busy_timeout = {busy_timeout_ms};")
     return conn
 
 

@@ -15,3 +15,5 @@ pypdf
 tiktoken
 gunicorn
 sqlglot
+python-multipart
+pytest

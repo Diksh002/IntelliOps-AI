@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { Send, Bot, User, Loader2, BarChart3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -25,29 +25,49 @@ interface Message {
   visualization?: ChartConfig;
 }
 
-export function ChatInterface() {
+interface ChatInterfaceProps {
+  initialQuery?: string;
+}
+
+export function ChatInterface({ initialQuery }: ChatInterfaceProps = {}) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
+  useEffect(() => {
+    if (initialQuery) {
+      setInput(initialQuery);
+    }
+  }, [initialQuery]);
+
   const sendMessage = async () => {
     if (!input.trim()) return;
 
-    const userMsg: Message = { id: Date.now().toString(), role: "user", content: input };
+    const queryToSend = input;
+    const userMsg: Message = { id: Date.now().toString(), role: "user", content: queryToSend };
     setMessages(prev => [...prev, userMsg]);
     setInput("");
     setIsLoading(true);
 
     try {
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/chat`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || ''}/chat`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ message: input }),
+        body: JSON.stringify({ message: queryToSend }),
       });
 
-      if (!response.ok) throw new Error('Network response was not ok');
+      if (!response.ok) {
+        let errDetail = 'Request failed';
+        try {
+          const errJson = await response.json();
+          errDetail = errJson.detail || errJson.error || errDetail;
+        } catch {
+          // fallback
+        }
+        throw new Error(errDetail);
+      }
 
       const data = await response.json();
 
@@ -77,7 +97,7 @@ export function ChatInterface() {
       const errorMsg: Message = {
         id: (Date.now() + 1).toString(),
         role: "assistant",
-        content: "Sorry, I encountered an error connecting to the Agent Swarm. Please ensure the backend is running."
+        content: error instanceof Error ? `Error: ${error.message}` : "Sorry, I encountered an error connecting to the Agent Swarm."
       };
       setMessages(prev => [...prev, errorMsg]);
     } finally {
@@ -89,7 +109,7 @@ export function ChatInterface() {
     <div className="flex flex-col h-full bg-background/50 backdrop-blur-xl border-r border-border/40">
       <div className="p-4 border-b border-border/40 bg-background/80 backdrop-blur-md sticky top-0 z-10">
         <h2 className="text-lg font-semibold bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-transparent">
-          DataScout AI
+          IntelliOps AI
         </h2>
         <p className="text-xs text-muted-foreground">Enterprise Financial Intelligence</p>
       </div>

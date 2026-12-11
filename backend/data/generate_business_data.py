@@ -518,7 +518,8 @@ def generate_business_data(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Generate synthetic business data for IntelliOps AI")
-    parser.add_argument("--db", type=str, default="datascout.db", help="Target SQLite database file")
+    default_db = os.getenv("DATABASE_PATH") or os.getenv("DATASCOUT_DB_PATH") or "datascout.db"
+    parser.add_argument("--db", type=str, default=default_db, help="Target SQLite database file")
     parser.add_argument("--scale", type=str, default="small", choices=["small", "medium", "large"], help="Dataset size scale")
     parser.add_argument("--seed", type=int, default=42, help="Deterministic random seed")
     parser.add_argument("--force", action="store_true", help="Clear and regenerate existing relational business data")

@@ -6,13 +6,24 @@ Handles document retrieval and question answering using Pinecone vector database
 import os
 import logging
 from typing import Dict, List, Any
-from langchain_openai import ChatOpenAI, OpenAIEmbeddings
-from langchain_pinecone import PineconeVectorStore
-from pinecone import Pinecone
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+try:
+    from langchain_openai import ChatOpenAI, OpenAIEmbeddings
+    from langchain_pinecone import PineconeVectorStore
+    from pinecone import Pinecone
+    _RAG_DEPS_AVAILABLE = True
+    _RAG_IMPORT_ERROR = None
+except ImportError as _err:
+    ChatOpenAI = None
+    OpenAIEmbeddings = None
+    PineconeVectorStore = None
+    Pinecone = None
+    _RAG_DEPS_AVAILABLE = False
+    _RAG_IMPORT_ERROR = str(_err)
 
 
 class RAGAgent:
@@ -23,6 +34,8 @@ class RAGAgent:
     
     def __init__(self):
         """Initialize the RAG agent with Pinecone vectorstore."""
+        if not _RAG_DEPS_AVAILABLE:
+            raise RuntimeError(f"External AI dependencies not installed: {_RAG_IMPORT_ERROR}. Please install backend/requirements.txt.")
         try:
             # Get credentials from environment
             self.api_key = os.getenv("OPENAI_API_KEY")

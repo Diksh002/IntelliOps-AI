@@ -1,0 +1,45 @@
+# ==============================================================================
+# IntelliOps AI — Root Docker Ignore Configuration
+# ==============================================================================
+
+# Virtual environments & node_modules
+venv/
+.venv/
+frontend/node_modules/
+backend/venv/
+
+# Build and cache directories
+frontend/.next/
+frontend/out/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+
+# Secrets and local environments
+.env
+.env.*
+.env.local
+*.pem
+*.key
+*.cert
+*.crt
+!.env.example
+!frontend/.env.example
+!backend/.env.example
+
+# Local databases and runtime files
+*.db
+*.sqlite*
+datascout.db*
+backend/datascout.db*
+backend/reports/
+reports/
+
+# Git and IDE metadata
+.git/
+.gitignore
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

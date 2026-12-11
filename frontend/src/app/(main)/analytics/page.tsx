@@ -15,34 +15,56 @@ import {
     ResponsiveContainer,
 } from "recharts";
 
-interface AnalyticsSummary {
-    total_queries: number;
-    avg_latency_ms: number;
-    recent_queries_24h: number;
-    success_rate: number;
-    queries_by_agent: Array<{ agent: string; count: number }>;
-}
+import { fetchAnalyticsSummary, AnalyticsSummary } from "@/lib/api";
 
 export default function AnalyticsPage() {
     const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        fetchAnalytics();
+        loadAnalytics();
     }, []);
 
-    const fetchAnalytics = async () => {
+    const loadAnalytics = async () => {
         try {
-            const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/analytics/summary`);
-            if (!response.ok) throw new Error('Failed to fetch analytics');
-            const data = await response.json();
+            setLoading(true);
+            const data = await fetchAnalyticsSummary();
             setAnalytics(data);
         } catch (error) {
             console.error('Error fetching analytics:', error);
-            toast.error('Failed to load analytics data');
+            toast.error(error instanceof Error ? error.message : 'Failed to load analytics data');
         } finally {
             setLoading(false);
         }
+    };
+
+    const handleExportReport = () => {
+        if (!analytics) {
+            toast.error("No analytics data available to export");
+            return;
+        }
+        const reportData = {
+            exported_at: new Date().toISOString(),
+            metrics: {
+                total_queries: analytics.total_queries,
+                avg_latency_ms: analytics.avg_latency_ms,
+                recent_queries_24h: analytics.recent_queries_24h,
+                success_rate: analytics.success_rate,
+            },
+            queries_by_agent: analytics.queries_by_agent,
+            hourly_queries: analytics.hourly_queries || [],
+        };
+
+        const blob = new Blob([JSON.stringify(reportData, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `intelliops-analytics-report-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        toast.success("Analytics report downloaded");
     };
 
     if (loading) {
@@ -65,11 +87,11 @@ export default function AnalyticsPage() {
                     <p className="text-muted-foreground">Real-time insights from your agent swarm</p>
                 </div>
                 <div className="flex gap-2">
-                    <Button variant="outline" className="gap-2" onClick={() => fetchAnalytics()}>
+                    <Button variant="outline" className="gap-2" onClick={loadAnalytics}>
                         <Activity className="h-4 w-4" />
                         Refresh
                     </Button>
-                    <Button className="gap-2" onClick={() => toast.success("Report downloaded successfully")}>
+                    <Button className="gap-2" onClick={handleExportReport}>
                         <Download className="h-4 w-4" />
                         Export Report
                     </Button>
@@ -93,7 +115,7 @@ export default function AnalyticsPage() {
                     <div className="flex items-center justify-between">
                         <div>
                             <p className="text-sm text-muted-foreground">Avg Latency</p>
-                            <p className="text-2xl font-bold">{analytics?.avg_latency_ms.toFixed(0) || 0}ms</p>
+                            <p className="text-2xl font-bold">{analytics?.avg_latency_ms != null ? analytics.avg_latency_ms.toFixed(0) : 0}ms</p>
                             <p className="text-xs text-purple-400 mt-1">Response time</p>
                         </div>
                         <Zap className="h-8 w-8 text-purple-500" />
@@ -129,17 +151,23 @@ export default function AnalyticsPage() {
                     <h3 className="text-lg font-semibold">Agent Performance</h3>
                     <p className="text-sm text-muted-foreground">Queries handled by each agent</p>
                 </div>
-                <ResponsiveContainer width="100%" height={300}>
-                    <BarChart data={analytics?.queries_by_agent || []}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#333" />
-                        <XAxis dataKey="agent" stroke="#888" />
-                        <YAxis stroke="#888" />
-                        <Tooltip
-                            contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: '8px' }}
-                        />
-                        <Bar dataKey="count" fill="#8b5cf6" radius={[8, 8, 0, 0]} />
-                    </BarChart>
-                </ResponsiveContainer>
+                {analytics?.queries_by_agent && analytics.queries_by_agent.length > 0 ? (
+                    <ResponsiveContainer width="100%" height={300}>
+                        <BarChart data={analytics.queries_by_agent}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#333" />
+                            <XAxis dataKey="agent" stroke="#888" />
+                            <YAxis stroke="#888" />
+                            <Tooltip
+                                contentStyle={{ background: '#1a1a1a', border: '1px solid #333', borderRadius: '8px' }}
+                            />
+                            <Bar dataKey="count" fill="#8b5cf6" radius={[8, 8, 0, 0]} />
+                        </BarChart>
+                    </ResponsiveContainer>
+                ) : (
+                    <div className="h-[200px] flex items-center justify-center text-sm text-muted-foreground border border-dashed border-border/30 rounded-lg">
+                        No agent execution activity recorded yet. Run an agent or query to see performance metrics.
+                    </div>
+                )}
             </Card>
 
             {/* AI Insights */}

@@ -10,21 +10,21 @@ import json
 from fastapi.testclient import TestClient
 
 # Import FastAPI app from main
-from main import app
+from main import app, get_db_path
 
 
 class TestBaselineSmoke(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.client = TestClient(app)
-        cls.db_path = "datascout.db"
+        cls.db_path = get_db_path()
 
     def test_01_database_file_exists(self):
         """Verify that datascout.db exists in the working directory."""
         self.assertTrue(os.path.exists(self.db_path), f"Database file not found at {self.db_path}")
 
     def test_02_database_schema_integrity(self):
-        """Verify that all expected enterprise and seed tables exist."""
+        """Verify that all expected enterprise, relational, and seed tables exist."""
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
         cursor.execute("SELECT name FROM sqlite_master WHERE type='table';")
@@ -39,22 +39,32 @@ class TestBaselineSmoke(unittest.TestCase):
             "user_settings",
             "transactions",
             "payroll",
+            "orders",
+            "customers",
+            "products",
+            "categories",
         }
         for table in expected_tables:
             self.assertIn(table, tables, f"Expected table '{table}' is missing from database")
 
     def test_03_database_records_present(self):
-        """Verify that seed data exists in transactions and payroll tables."""
+        """Verify that data exists in relational and legacy tables."""
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
         cursor.execute("SELECT COUNT(*) FROM transactions;")
         tx_count = cursor.fetchone()[0]
         cursor.execute("SELECT COUNT(*) FROM payroll;")
         payroll_count = cursor.fetchone()[0]
+        cursor.execute("SELECT COUNT(*) FROM orders;")
+        orders_count = cursor.fetchone()[0]
+        cursor.execute("SELECT COUNT(*) FROM customers;")
+        customers_count = cursor.fetchone()[0]
         conn.close()
 
         self.assertGreaterEqual(tx_count, 1000, "Transactions table should have at least 1000 records")
         self.assertGreaterEqual(payroll_count, 3, "Payroll table should have at least 3 records")
+        self.assertGreaterEqual(orders_count, 900, "Orders table should have at least 900 records")
+        self.assertGreaterEqual(customers_count, 100, "Customers table should have at least 100 records")
 
     def test_04_health_endpoint(self):
         """Verify GET /health reports healthy status and database connection."""

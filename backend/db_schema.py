@@ -12,28 +12,39 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-def get_connection(db_path: str = "datascout.db", read_only: bool = False) -> sqlite3.Connection:
+def get_default_db_path() -> str:
+    return os.getenv("DATABASE_PATH") or os.getenv("DATASCOUT_DB_PATH") or "datascout.db"
+
+
+def get_connection(db_path: str = None, read_only: bool = False) -> sqlite3.Connection:
     """
-    Get an active SQLite connection with row factory and foreign keys enabled.
+    Get an active SQLite connection with row factory, foreign keys enabled,
+    and explicit busy_timeout configured for concurrency reliability.
     """
+    target_path = db_path or get_default_db_path()
+    timeout = float(os.getenv("SQLITE_TIMEOUT", "30.0"))
     if read_only:
-        uri = f"file:{os.path.abspath(db_path)}?mode=ro"
-        conn = sqlite3.connect(uri, uri=True)
+        uri = f"file:{os.path.abspath(target_path)}?mode=ro"
+        conn = sqlite3.connect(uri, uri=True, timeout=timeout)
+        conn.execute("PRAGMA query_only = ON;")
     else:
-        conn = sqlite3.connect(db_path)
+        conn = sqlite3.connect(target_path, timeout=timeout)
+        conn.execute("PRAGMA foreign_keys = ON;")
     
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON;")
+    busy_timeout_ms = int(os.getenv("SQLITE_BUSY_TIMEOUT_MS", "30000"))
+    conn.execute(f"PRAGMA busy_timeout = {busy_timeout_ms};")
     return conn
 
 
-def init_relational_schema(db_path: str = "datascout.db") -> None:
+def init_relational_schema(db_path: str = None) -> None:
     """
     Safely creates all relational business tables and indexes without
     dropping or modifying existing tables (such as transactions and payroll).
     """
-    logger.info(f"Initializing Relational Business Schema in: {db_path}")
-    conn = get_connection(db_path)
+    target_path = db_path or get_default_db_path()
+    logger.info(f"Initializing Relational Business Schema in: {target_path}")
+    conn = get_connection(target_path)
     cursor = conn.cursor()
 
     try:

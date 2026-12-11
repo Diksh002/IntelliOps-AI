@@ -551,8 +551,12 @@ class SQLAgent:
         Log queries and results to query_audit table in a separate write connection.
         Ensures audit logging failures never break query response delivery.
         """
+        conn = None
         try:
-            conn = sqlite3.connect(self.db_path)
+            timeout = float(os.getenv("SQLITE_TIMEOUT", "30.0"))
+            busy_timeout_ms = int(os.getenv("SQLITE_BUSY_TIMEOUT_MS", "30000"))
+            conn = sqlite3.connect(self.db_path, timeout=timeout)
+            conn.execute(f"PRAGMA busy_timeout = {busy_timeout_ms};")
             cursor = conn.cursor()
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS query_audit (
@@ -567,10 +571,15 @@ class SQLAgent:
                 (datetime.now().isoformat(), query, result[:1000])
             )
             conn.commit()
-            conn.close()
             logger.info("Query successfully recorded to query_audit")
         except Exception as e:
             logger.warning(f"Audit logging failed: {str(e)}")
+        finally:
+            if conn:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
 
 
 # Backward compatibility wrapper functions

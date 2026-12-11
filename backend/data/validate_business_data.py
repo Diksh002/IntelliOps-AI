@@ -27,15 +27,16 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-def validate_database(db_path: str = "datascout.db") -> Dict[str, Any]:
+def validate_database(db_path: str = None) -> Dict[str, Any]:
     """
     Runs a full suite of integrity validations on the specified database.
     
     Returns:
         Dictionary containing check results, error counts, and detailed findings.
     """
-    logger.info(f"Running data validation checks on: {db_path}")
-    conn = get_connection(db_path, read_only=True)
+    target_path = db_path or os.getenv("DATABASE_PATH") or os.getenv("DATASCOUT_DB_PATH") or "datascout.db"
+    logger.info(f"Running data validation checks on: {target_path}")
+    conn = get_connection(target_path, read_only=True)
     cursor = conn.cursor()
 
     results = {
@@ -211,8 +212,9 @@ def validate_database(db_path: str = "datascout.db") -> Dict[str, Any]:
 
 
 if __name__ == "__main__":
+    default_db = os.getenv("DATABASE_PATH") or os.getenv("DATASCOUT_DB_PATH") or "datascout.db"
     parser = argparse.ArgumentParser(description="Validate IntelliOps AI relational business data")
-    parser.add_argument("--db", type=str, default="datascout.db", help="SQLite database to validate")
+    parser.add_argument("--db", type=str, default=default_db, help="SQLite database to validate")
     args = parser.parse_args()
 
     res = validate_database(args.db)
